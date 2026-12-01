@@ -1,102 +1,118 @@
-  - name: Configure and build Forge
-  shell: bash
-  run: |
-    set -euo pipefail
+name: Forge Setup & Build
 
-    echo "=== 1. Kiểm tra thư mục ==="
-    test -d neoforge
-    test -d common
+on:
+  push:
+    branches:
+      - main
+      - dev
+      - "forge*"
+  workflow_dispatch:
 
-    echo "=== 2. Copy NeoForge sang Forge ==="
-    rm -rf forge
-    cp -r neoforge forge
+permissions:
+  contents: read
 
-    echo "=== 3. Cập nhật settings.gradle.kts ==="
-    python3 - <<'PY'
-    from pathlib import Path
+jobs:
+  build-forge:
+    runs-on: ubuntu-latest
 
-    path = Path("settings.gradle.kts")
-    text = path.read_text()
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    if 'include("forge")' not in text:
-        text += '\ninclude("forge")\n'
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          java-version: "25"
+          distribution: temurin
 
-    text = text.replace('include("forge")', 'include("forge")')
-    path.write_text(text)
-    PY
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: false
 
-    echo "=== 4. Tạo forge/build.gradle ==="
-    cat > forge/build.gradle <<'EOF'
-    plugins {
-        id 'java-library'
-        id 'net.minecraftforge.gradle' version '7.0.40'
-    }
+      - name: Configure and build Forge
+        shell: bash
+        run: |
+          set -euo pipefail
 
-    base {
-        archivesName = "sodium-forge"
-    }
+          test -d neoforge
+          test -d common
 
-    repositories {
-        maven {
-            name = "MinecraftForge"
-            url = "https://maven.minecraftforge.net/"
-        }
-        maven {
-            name = "Minecraft Libraries"
-            url = "https://libraries.minecraft.net/"
-        }
-        mavenCentral()
-    }
+          rm -rf forge
+          cp -r neoforge forge
 
-    minecraft {
-        mappings channel: 'official', version: '26.3'
-    }
+          python3 - <<'PY'
+          from pathlib import Path
 
-    dependencies {
-        implementation minecraft.dependency('net.minecraftforge:forge:26.3-66.1.3')
-        implementation project(':common')
-    }
-    EOF
+          path = Path("settings.gradle.kts")
+          text = path.read_text()
 
-    echo "=== 5. Cấu hình META-INF cho Forge ==="
-    mkdir -p forge/src/main/resources/META-INF
-    rm -f forge/src/main/resources/META-INF/neoforge.mods.toml
-    touch forge/src/main/resources/META-INF/accesstransformer.cfg
+          if 'include("forge")' not in text:
+              text += '\ninclude("forge")\n'
 
-    cat > forge/src/main/resources/META-INF/mods.toml <<'EOF'
-    modLoader="javafml"
-    loaderVersion="[66,)"
-    license="LGPL-3.0-only"
+          path.write_text(text)
+          PY
 
-    [[mods]]
-    modId="sodium"
-    version="${file.jarVersion}"
-    displayName="Sodium (Forge)"
-    description='''Sodium port for Forge'''
-    EOF
+          cat > forge/build.gradle <<'EOF'
+          plugins {
+              id 'java-library'
+              id 'net.minecraftforge.gradle' version '7.0.40'
+          }
 
-    echo "=== 6. Đổi package NeoForge sang Forge ==="
-    find forge/src -type f -name "*.java" -exec sed -i \
-      -e 's/net\.neoforged\.fml/net.minecraftforge.fml/g' \
-      -e 's/net\.neoforged\.neoforge/net.minecraftforge/g' \
-      -e 's/net\.neoforged\.bus\.api/net.minecraftforge.eventbus.api/g' \
-      -e 's/net\.neoforged\.api\.distmarker/net.minecraftforge.api.distmarker/g' \
-      {} +
+          base {
+              archivesName = "sodium-forge"
+          }
 
-    echo "=== 7. Kiểm tra mappings ==="
-    grep -n "mappings" forge/build.gradle
-    ! grep -n "mappings channel: *['\"]none['\"]" forge/build.gradle
+          repositories {
+              maven {
+                  name = "MinecraftForge"
+                  url = "https://maven.minecraftforge.net/"
+              }
+              maven {
+                  name = "Minecraft Libraries"
+                  url = "https://libraries.minecraft.net/"
+              }
+              mavenCentral()
+          }
 
-    echo "=== 8. Định vị Gradle Mavenizer ==="
-    rm -rf ~/.gradle/caches
-    ./gradlew --stop || true
+          minecraft {
+              mappings channel: 'official', version: '26.3'
+          }
 
-    echo "=== 9. Đồng bộ và build ==="
-    ./gradlew :forge:build -x test --refresh-dependencies
+          dependencies {
+              implementation minecraft.dependency('net.minecraftforge:forge:26.3-66.1.3')
+              implementation project(':common')
+          }
+          EOF
 
-- name: Upload Forge JAR Artifact
-  uses: actions/upload-artifact@v4
-  with:
-    name: sodium-forge-26.3
-    path: forge/build/libs/*.jar
-    if-no-files-found: error
+          mkdir -p forge/src/main/resources/META-INF
+          rm -f forge/src/main/resources/META-INF/neoforge.mods.toml
+          touch forge/src/main/resources/META-INF/accesstransformer.cfg
+
+          cat > forge/src/main/resources/META-INF/mods.toml <<'EOF'
+          modLoader="javafml"
+          loaderVersion="[66,)"
+          license="LGPL-3.0-only"
+
+          [[mods]]
+          modId="sodium"
+          version="${file.jarVersion}"
+          displayName="Sodium (Forge)"
+          description='''Sodium port for Forge'''
+          EOF
+
+          find forge/src -type f -name "*.java" -exec sed -i \
+            -e 's/net\.neoforged\.fml/net.minecraftforge.fml/g' \
+            -e 's/net\.neoforged\.neoforge/net.minecraftforge/g' \
+            -e 's/net\.neoforged\.bus\.api/net.minecraftforge.eventbus.api/g' \
+            -e 's/net\.neoforged\.api\.distmarker/net.minecraftforge.api.distmarker/g' \
+            {} +
+
+          ./gradlew :forge:build -x test --refresh-dependencies
+
+      - name: Upload Forge JAR Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sodium-forge-26.3
+          path: forge/build/libs/*.jar
+          if-no-files-found: error
