@@ -1,86 +1,76 @@
-      - name: Configure Forge project
-        shell: bash
-        run: |
-          set -euo pipefail
+- name: Configure and build Forge
+  shell: bash
+  run: |
+    set -euo pipefail
+    rm -rf forge
+    cp -r neoforge forge
 
-          cat > settings.gradle <<'EOF'
-          pluginManagement {
-              repositories {
-                  maven {
-                      name = "Fabric"
-                      url = "https://maven.fabricmc.net/"
-                  }
-                  maven {
-                      name = "MinecraftForge"
-                      url = "https://maven.minecraftforge.net/"
-                  }
-                  gradlePluginPortal()
-              }
-          }
+    cat > settings.gradle <<'EOF'
+    pluginManagement {
+        repositories {
+            maven { name = "Fabric"; url = "https://maven.fabricmc.net/" }
+            maven { name = "MinecraftForge"; url = "https://maven.minecraftforge.net/" }
+            gradlePluginPortal()
+        }
+    }
+    rootProject.name = "Sodium-port-Forge-Unofficial"
+    include("common")
+    include("forge")
+    EOF
 
-          rootProject.name = "Sodium-port-Forge-Unofficial"
+    cat > forge/build.gradle <<'EOF'
+    plugins {
+        id 'java-library'
+        id 'net.minecraftforge.gradle' version '7.0.6'
+    }
+    base {
+        archivesName = "sodium-forge"
+    }
+    repositories {
+        maven { name = "MinecraftForge"; url = "https://maven.minecraftforge.net/" }
+        mavenCentral()
+    }
+    minecraft {
+        mappings channel: 'official', version: '26.3'
+    }
+    dependencies {
+        implementation minecraft.dependency('net.minecraftforge:forge:26.3-66.1.3')
+        implementation project(':common')
+    }
+    EOF
 
-          include("common")
-          include("forge")
-          EOF
+    mkdir -p forge/src/main/resources/META-INF
+    rm -f forge/src/main/resources/META-INF/neoforge.mods.toml
+    touch forge/src/main/resources/META-INF/accesstransformer.cfg
 
-          cat > forge/build.gradle <<'EOF'
-          plugins {
-              id 'java-library'
-              id 'net.minecraftforge.gradle' version '7.0.6'
-          }
+    cat > forge/src/main/resources/META-INF/mods.toml <<'EOF'
+    modLoader="javafml"
+    loaderVersion="[66,)"
+    license="LGPL-3.0-only"
+    [[mods]]
+    modId="sodium"
+    version="${file.jarVersion}"
+    displayName="Sodium (Forge)"
+    description='''Sodium port for Forge'''
+    EOF
 
-          base {
-              archivesName = "sodium-forge"
-          }
+    find forge/src -type f -name "*.java" -exec sed -i \
+      -e 's/net\.neoforged\.fml/net.minecraftforge.fml/g' \
+      -e 's/net\.neoforged\.neoforge/net.minecraftforge/g' \
+      -e 's/net\.neoforged\.bus\.api/net.minecraftforge.eventbus.api/g' \
+      -e 's/net\.neoforged\.api\.distmarker/net.minecraftforge.api.distmarker/g' \
+      {} +
 
-          repositories {
-              maven {
-                  name = "MinecraftForge"
-                  url = "https://maven.minecraftforge.net/"
-              }
-              mavenCentral()
-          }
+    echo "=== Effective settings.gradle ==="
+    cat settings.gradle
+    echo "=== Verify Gradle sees common and forge ==="
+    ./gradlew projects
+    echo "=== Build Forge ==="
+    ./gradlew :forge:build -x test --refresh-dependencies
 
-          minecraft {
-              mappings channel: 'official', version: '26.3'
-          }
-
-          dependencies {
-              implementation minecraft.dependency('net.minecraftforge:forge:26.3-66.1.3')
-              implementation project(':common')
-          }
-          EOF
-
-          mkdir -p forge/src/main/resources/META-INF
-          touch forge/src/main/resources/META-INF/accesstransformer.cfg
-          rm -f forge/src/main/resources/META-INF/neoforge.mods.toml
-
-          cat > forge/src/main/resources/META-INF/mods.toml <<'EOF'
-          modLoader="javafml"
-          loaderVersion="[66,)"
-          license="LGPL-3.0-only"
-
-          [[mods]]
-          modId="sodium"
-          version="${file.jarVersion}"
-          displayName="Sodium (Forge)"
-          description='''Sodium port for Forge'''
-          EOF
-
-          find forge/src -type f -name "*.java" -exec sed -i \
-            -e 's/net\.neoforged\.fml/net.minecraftforge.fml/g' \
-            -e 's/net\.neoforged\.neoforge/net.minecraftforge/g' \
-            -e 's/net\.neoforged\.bus\.api/net.minecraftforge.eventbus.api/g' \
-            -e 's/net\.neoforged\.api\.distmarker/net.minecraftforge.api.distmarker/g' \
-            {} +
-
-      - name: Build Forge
-        run: ./gradlew :forge:build -x test --refresh-dependencies
-
-      - name: Upload Forge JAR Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: sodium-forge-26.3
-          path: forge/build/libs/*.jar
-          if-no-files-found: error
+- name: Upload Forge JAR Artifact
+  uses: actions/upload-artifact@v4
+  with:
+    name: sodium-forge-26.3
+    path: forge/build/libs/*.jar
+    if-no-files-found: error
