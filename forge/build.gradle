@@ -8,16 +8,11 @@ base {
 }
 
 repositories {
-    maven { url = 'https://minecraftforge.net' }
+    maven { url = 'https://maven.minecraftforge.net/' }
     mavenCentral()
 }
 
-minecraft {
-    mappings channel: 'official', version: '26.3'
-    accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
-}
-
 dependencies {
-    minecraft "net.minecraftforge:forge:26.3-66.1.3"
+    implementation minecraft.dependency('net.minecraftforge:forge:26.3-66.1.3')
     implementation project(':common')
 }
