@@ -25,7 +25,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Generate Forge configuration
+      - name: Configure and build Forge
         shell: bash
         run: |
           set -euo pipefail
@@ -106,8 +106,7 @@ jobs:
             -e 's/net\.neoforged\.api\.distmarker/net.minecraftforge.api.distmarker/g' \
             {} +
 
-      - name: Build Forge JAR
-        run: ./gradlew :forge:build -x test --refresh-dependencies
+          ./gradlew build -x test --refresh-dependencies
 
       - name: Upload Forge JAR Artifact
         uses: actions/upload-artifact@v4
