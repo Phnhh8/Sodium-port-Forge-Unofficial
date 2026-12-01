@@ -3,7 +3,7 @@ name: Forge Setup & Build
 on:
   push:
     branches: [ main, dev, forge* ]
-  workflow_dispatch: # Cho phép bấm chạy thủ công trên tab Actions
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -21,38 +21,56 @@ jobs:
           java-version: '25'
           distribution: 'temurin'
 
-      - name: Generate Forge files (if missing)
+      - name: Generate & Patch Forge files
         run: |
-          if [ ! -d "forge" ]; then
-            cp -r neoforge forge
+          rm -rf forge
+          cp -r neoforge forge
 
-            if ! grep -q 'include("forge")' settings.gradle; then
-              echo 'include("forge")' >> settings.gradle
-            fi
+          # 1. Thêm Maven của MinecraftForge vào pluginManagement nếu chưa có
+          if ! grep -q "maven.minecraftforge.net" settings.gradle; then
+            sed -i 's|repositories {|repositories {\n        maven { url = uri("https://maven.minecraftforge.net/") }|' settings.gradle
+          fi
 
-            cat << 'EOF' > forge/build.gradle
+          # 2. Thêm module :forge vào settings.gradle
+          if ! grep -q 'include("forge")' settings.gradle; then
+            echo 'include("forge")' >> settings.gradle
+          fi
+
+          # 3. Tạo forge/build.gradle chuẩn ForgeGradle 7 cho MC 26.3
+          cat << 'EOF' > forge/build.gradle
           plugins {
               id 'java-library'
-              id 'net.minecraftforge.gradle' version '[6.0.24,6.2)'
+              id 'net.minecraftforge.gradle' version '7.0.6'
           }
-          base { archivesName = "sodium-forge" }
+
+          base {
+              archivesName = "sodium-forge"
+          }
+
+          repositories {
+              maven { url = 'https://maven.minecraftforge.net/' }
+              mavenCentral()
+          }
+
           minecraft {
               mappings channel: 'official', version: project.minecraft_version
               accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
           }
+
           dependencies {
               minecraft "net.minecraftforge:forge:${project.minecraft_version}-${project.forge_version}"
               implementation project(':common')
           }
           EOF
 
-            mkdir -p forge/src/main/resources/META-INF
-            rm -f forge/src/main/resources/META-INF/neoforge.mods.toml
-            touch forge/src/main/resources/META-INF/accesstransformer.cfg
+          # 4. Tạo metadata mods.toml và accesstransformer.cfg
+          mkdir -p forge/src/main/resources/META-INF
+          rm -f forge/src/main/resources/META-INF/neoforge.mods.toml
+          touch forge/src/main/resources/META-INF/accesstransformer.cfg
 
-            cat << 'EOF' > forge/src/main/resources/META-INF/mods.toml
+          cat << 'EOF' > forge/src/main/resources/META-INF/mods.toml
           modLoader="javafml"
-          loaderVersion="[52,)"
+          loaderVersion="[66,)"
           license="LGPL-3.0-only"
 
           [[mods]]
@@ -62,23 +80,23 @@ jobs:
           description='''Sodium port for Forge'''
           EOF
 
-            find forge/src -type f -name "*.java" -exec sed -i \
-              -e 's/net\.neoforged\.fml/net.minecraftforge.fml/g' \
-              -e 's/net\.neoforged\.neoforge/net.minecraftforge/g' \
-              -e 's/net\.neoforged\.bus\.api/net.minecraftforge.eventbus.api/g' \
-              -e 's/net\.neoforged\.api\.distmarker/net.minecraftforge.api.distmarker/g' \
-              {} +
+          # 5. Đổi package NeoForge -> Forge
+          find forge/src -type f -name "*.java" -exec sed -i \
+            -e 's/net\.neoforged\.fml/net.minecraftforge.fml/g' \
+            -e 's/net\.neoforged\.neoforge/net.minecraftforge/g' \
+            -e 's/net\.neoforged\.bus\.api/net.minecraftforge.eventbus.api/g' \
+            -e 's/net\.neoforged\.api\.distmarker/net.minecraftforge.api.distmarker/g' \
+            {} +
 
-            if ! grep -q "forge_version=" gradle.properties; then
-              echo "forge_version=26.3.0" >> gradle.properties
-            fi
+          # 6. Cập nhật đúng phiên bản Forge 26.3 (66.1.3) vào gradle.properties
+          sed -i '/forge_version=/d' gradle.properties
+          echo "forge_version=66.1.3" >> gradle.properties
 
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@://github.com"
-            git add .
-            git commit -m "chore: auto-generate forge module files" || true
-            git push || true
-          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -m "fix: configure ForgeGradle 7 and Forge Maven repository" || true
+          git push || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
