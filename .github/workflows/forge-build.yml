@@ -2,43 +2,72 @@
   shell: bash
   run: |
     set -euo pipefail
+
+    echo "=== 1. Kiểm tra thư mục common ==="
+    if [ ! -d "common" ]; then
+      echo "Lỗi: Không tìm thấy thư mục 'common' ở thư mục gốc!"
+      ls -la
+      exit 1
+    fi
+
+    echo "=== 2. Copy neoforge sang forge ==="
     rm -rf forge
     cp -r neoforge forge
 
+    echo "=== 3. Ghi đè settings.gradle ==="
     cat > settings.gradle <<'EOF'
     pluginManagement {
         repositories {
-            maven { name = "Fabric"; url = "https://maven.fabricmc.net/" }
-            maven { name = "MinecraftForge"; url = "https://maven.minecraftforge.net/" }
+            maven { name = "Fabric"; url = "https://fabricmc.net" }
+            maven { name = "MinecraftForge"; url = "https://minecraftforge.net" }
             gradlePluginPortal()
+            mavenCentral()
         }
     }
+
+    dependencyResolutionManagement {
+        repositories {
+            maven { name = "MinecraftForge"; url = "https://minecraftforge.net" }
+            maven { name = "Fabric"; url = "https://fabricmc.net" }
+            mavenCentral()
+        }
+    }
+
     rootProject.name = "Sodium-port-Forge-Unofficial"
     include("common")
     include("forge")
     EOF
 
+    echo "=== 4. Ghi đè forge/build.gradle ==="
     cat > forge/build.gradle <<'EOF'
     plugins {
         id 'java-library'
         id 'net.minecraftforge.gradle' version '7.0.6'
     }
+
     base {
         archivesName = "sodium-forge"
     }
-    repositories {
-        maven { name = "MinecraftForge"; url = "https://maven.minecraftforge.net/" }
-        mavenCentral()
-    }
+
     minecraft {
         mappings channel: 'official', version: '26.3'
     }
+
+    repositories {
+        maven {
+            name = "MinecraftForge"
+            url = "https://minecraftforge.net"
+        }
+        mavenCentral()
+    }
+
     dependencies {
         implementation minecraft.dependency('net.minecraftforge:forge:26.3-66.1.3')
         implementation project(':common')
     }
     EOF
 
+    echo "=== 5. Cấu hình META-INF cho Forge ==="
     mkdir -p forge/src/main/resources/META-INF
     rm -f forge/src/main/resources/META-INF/neoforge.mods.toml
     touch forge/src/main/resources/META-INF/accesstransformer.cfg
@@ -47,6 +76,7 @@
     modLoader="javafml"
     loaderVersion="[66,)"
     license="LGPL-3.0-only"
+
     [[mods]]
     modId="sodium"
     version="${file.jarVersion}"
@@ -54,6 +84,7 @@
     description='''Sodium port for Forge'''
     EOF
 
+    echo "=== 6. Đổi package NeoForge sang Forge ==="
     find forge/src -type f -name "*.java" -exec sed -i \
       -e 's/net\.neoforged\.fml/net.minecraftforge.fml/g' \
       -e 's/net\.neoforged\.neoforge/net.minecraftforge/g' \
@@ -61,12 +92,12 @@
       -e 's/net\.neoforged\.api\.distmarker/net.minecraftforge.api.distmarker/g' \
       {} +
 
-    echo "=== Effective settings.gradle ==="
-    cat settings.gradle
-    echo "=== Verify Gradle sees common and forge ==="
-    ./gradlew projects
-    echo "=== Build Forge ==="
-    ./gradlew :forge:build -x test --refresh-dependencies
+    echo "=== 7. Đồng bộ ForgeGradle 7 Mavenizer (Bắt buộc) ==="
+    chmod +x ./gradlew
+    ./gradlew
+
+    echo "=== 8. Build Forge JAR ==="
+    ./gradlew :forge:build -x test
 
 - name: Upload Forge JAR Artifact
   uses: actions/upload-artifact@v4
