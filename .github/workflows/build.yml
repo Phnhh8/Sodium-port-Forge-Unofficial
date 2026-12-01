@@ -37,7 +37,7 @@ jobs:
           echo "=== 3. Cập nhật settings.gradle.kts gốc ==="
           rm -f settings.gradle
           if [ -f "settings.gradle.kts" ]; then
-            sed -i 's|gradlePluginPortal()|maven("https://minecraftforge.net")\n        gradlePluginPortal()|g' settings.gradle.kts
+            sed -i 's|gradlePluginPortal()|maven("https://maven.minecraftforge.net/")\n        gradlePluginPortal()|g' settings.gradle.kts
             if ! grep -q 'include("forge")' settings.gradle.kts; then
               echo 'include("forge")' >> settings.gradle.kts
             fi
@@ -46,7 +46,7 @@ jobs:
           pluginManagement {
               repositories {
                   maven("https://fabricmc.net")
-                  maven("https://minecraftforge.net")
+                  maven("https://maven.minecraftforge.net/")
                   gradlePluginPortal()
                   mavenCentral()
               }
@@ -56,12 +56,12 @@ jobs:
           EOF
           fi
 
-          echo "=== 4. Tạo forge/build.gradle ==="
+          echo "=== 4. Tạo forge/build.gradle (FG 7.0.40 + Minecraft 26.3 không obfuscate) ==="
           rm -f forge/build.gradle forge/build.gradle.kts
           cat > forge/build.gradle <<'EOF'
           plugins {
               id 'java-library'
-              id 'net.minecraftforge.gradle' version '7.0.6'
+              id 'net.minecraftforge.gradle' version '7.0.40'
           }
 
           base {
@@ -69,13 +69,13 @@ jobs:
           }
 
           minecraft {
-              mappings channel: 'official', version: '26.3'
+              mappings channel: 'none', version: '26.3'
           }
 
           repositories {
               maven {
                   name = "MinecraftForge"
-                  url = "https://minecraftforge.net"
+                  url = "https://maven.minecraftforge.net/"
               }
               maven {
                   name = "Fabric"
