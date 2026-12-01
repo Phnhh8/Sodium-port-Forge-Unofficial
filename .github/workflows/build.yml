@@ -1,130 +1,102 @@
-name: Build Sodium Forge
+  - name: Configure and build Forge
+  shell: bash
+  run: |
+    set -euo pipefail
 
-on:
-  push:
-  pull_request:
-  workflow_dispatch:
+    echo "=== 1. Kiểm tra thư mục ==="
+    test -d neoforge
+    test -d common
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
+    echo "=== 2. Copy NeoForge sang Forge ==="
+    rm -rf forge
+    cp -r neoforge forge
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+    echo "=== 3. Cập nhật settings.gradle.kts ==="
+    python3 - <<'PY'
+    from pathlib import Path
 
-      - name: Set up JDK 25
-        uses: actions/setup-java@v4
-        with:
-          java-version: '25'
-          distribution: 'temurin'
+    path = Path("settings.gradle.kts")
+    text = path.read_text()
 
-      - name: Configure and build Forge
-        shell: bash
-        run: |
-          set -euo pipefail
+    if 'include("forge")' not in text:
+        text += '\ninclude("forge")\n'
 
-          echo "=== 1. Kiểm tra thư mục ==="
-          if [ ! -d "common" ]; then
-            echo "LỖI: Không tìm thấy thư mục 'common'!"
-            exit 1
-          fi
+    text = text.replace('include("forge")', 'include("forge")')
+    path.write_text(text)
+    PY
 
-          echo "=== 2. Copy neoforge sang forge ==="
-          rm -rf forge
-          cp -r neoforge forge
+    echo "=== 4. Tạo forge/build.gradle ==="
+    cat > forge/build.gradle <<'EOF'
+    plugins {
+        id 'java-library'
+        id 'net.minecraftforge.gradle' version '7.0.40'
+    }
 
-          echo "=== 3. Cập nhật settings.gradle.kts gốc ==="
-          rm -f settings.gradle
-          if [ -f "settings.gradle.kts" ]; then
-            sed -i 's|gradlePluginPortal()|maven("https://maven.minecraftforge.net/")\n        gradlePluginPortal()|g' settings.gradle.kts
-            if ! grep -q 'include("forge")' settings.gradle.kts; then
-              echo 'include("forge")' >> settings.gradle.kts
-            fi
-          else
-            cat > settings.gradle.kts <<'EOF'
-          pluginManagement {
-              repositories {
-                  maven("https://fabricmc.net")
-                  maven("https://maven.minecraftforge.net/")
-                  gradlePluginPortal()
-                  mavenCentral()
-              }
-          }
-          rootProject.name = "Sodium-port-Forge-Unofficial"
-          include("common", "forge")
-          EOF
-          fi
+    base {
+        archivesName = "sodium-forge"
+    }
 
-          echo "=== 4. Tạo forge/build.gradle (FG 7.0.40 + Minecraft 26.3 không obfuscate) ==="
-          rm -f forge/build.gradle forge/build.gradle.kts
-          cat > forge/build.gradle <<'EOF'
-          plugins {
-              id 'java-library'
-              id 'net.minecraftforge.gradle' version '7.0.40'
-          }
+    repositories {
+        maven {
+            name = "MinecraftForge"
+            url = "https://maven.minecraftforge.net/"
+        }
+        maven {
+            name = "Minecraft Libraries"
+            url = "https://libraries.minecraft.net/"
+        }
+        mavenCentral()
+    }
 
-          base {
-              archivesName = "sodium-forge"
-          }
+    minecraft {
+        mappings channel: 'official', version: '26.3'
+    }
 
-          minecraft {
-              mappings channel: 'none', version: '26.3'
-          }
+    dependencies {
+        implementation minecraft.dependency('net.minecraftforge:forge:26.3-66.1.3')
+        implementation project(':common')
+    }
+    EOF
 
-          repositories {
-              maven {
-                  name = "MinecraftForge"
-                  url = "https://maven.minecraftforge.net/"
-              }
-              maven {
-                  name = "Fabric"
-                  url = "https://fabricmc.net"
-              }
-              mavenCentral()
-          }
+    echo "=== 5. Cấu hình META-INF cho Forge ==="
+    mkdir -p forge/src/main/resources/META-INF
+    rm -f forge/src/main/resources/META-INF/neoforge.mods.toml
+    touch forge/src/main/resources/META-INF/accesstransformer.cfg
 
-          dependencies {
-              implementation minecraft.dependency('net.minecraftforge:forge:26.3-66.1.3')
-              implementation project(':common')
-          }
-          EOF
+    cat > forge/src/main/resources/META-INF/mods.toml <<'EOF'
+    modLoader="javafml"
+    loaderVersion="[66,)"
+    license="LGPL-3.0-only"
 
-          echo "=== 5. Cấu hình META-INF cho Forge ==="
-          mkdir -p forge/src/main/resources/META-INF
-          rm -f forge/src/main/resources/META-INF/neoforge.mods.toml
-          touch forge/src/main/resources/META-INF/accesstransformer.cfg
+    [[mods]]
+    modId="sodium"
+    version="${file.jarVersion}"
+    displayName="Sodium (Forge)"
+    description='''Sodium port for Forge'''
+    EOF
 
-          cat > forge/src/main/resources/META-INF/mods.toml <<'EOF'
-          modLoader="javafml"
-          loaderVersion="[66,)"
-          license="LGPL-3.0-only"
+    echo "=== 6. Đổi package NeoForge sang Forge ==="
+    find forge/src -type f -name "*.java" -exec sed -i \
+      -e 's/net\.neoforged\.fml/net.minecraftforge.fml/g' \
+      -e 's/net\.neoforged\.neoforge/net.minecraftforge/g' \
+      -e 's/net\.neoforged\.bus\.api/net.minecraftforge.eventbus.api/g' \
+      -e 's/net\.neoforged\.api\.distmarker/net.minecraftforge.api.distmarker/g' \
+      {} +
 
-          [[mods]]
-          modId="sodium"
-          version="${file.jarVersion}"
-          displayName="Sodium (Forge)"
-          description='''Sodium port for Forge'''
-          EOF
+    echo "=== 7. Kiểm tra mappings ==="
+    grep -n "mappings" forge/build.gradle
+    ! grep -n "mappings channel: *['\"]none['\"]" forge/build.gradle
 
-          echo "=== 6. Đổi package NeoForge sang Forge ==="
-          find forge/src -type f -name "*.java" -exec sed -i \
-            -e 's/net\.neoforged\.fml/net.minecraftforge.fml/g' \
-            -e 's/net\.neoforged\.neoforge/net.minecraftforge/g' \
-            -e 's/net\.neoforged\.bus\.api/net.minecraftforge.eventbus.api/g' \
-            -e 's/net\.neoforged\.api\.distmarker/net.minecraftforge.api.distmarker/g' \
-            {} +
+    echo "=== 8. Định vị Gradle Mavenizer ==="
+    rm -rf ~/.gradle/caches
+    ./gradlew --stop || true
 
-          echo "=== 7. Đồng bộ ForgeGradle 7 Mavenizer ==="
-          chmod +x ./gradlew
-          ./gradlew --no-daemon
+    echo "=== 9. Đồng bộ và build ==="
+    ./gradlew :forge:build -x test --refresh-dependencies
 
-          echo "=== 8. Build Forge JAR ==="
-          ./gradlew :forge:build -x test --no-daemon
-
-      - name: Upload Forge JAR Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: sodium-forge-26.3
-          path: forge/build/libs/*.jar
-          if-no-files-found: error
+- name: Upload Forge JAR Artifact
+  uses: actions/upload-artifact@v4
+  with:
+    name: sodium-forge-26.3
+    path: forge/build/libs/*.jar
+    if-no-files-found: error
