@@ -74,7 +74,6 @@ jobs:
 
           minecraft {
               mappings channel: 'official', version: '26.3'
-              accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
           }
 
           dependencies {
@@ -106,7 +105,7 @@ jobs:
             -e 's/net\.neoforged\.api\.distmarker/net.minecraftforge.api.distmarker/g' \
             {} +
 
-          ./gradlew build -x test --refresh-dependencies
+          ./gradlew :forge:build -x test --refresh-dependencies
 
       - name: Upload Forge JAR Artifact
         uses: actions/upload-artifact@v4
